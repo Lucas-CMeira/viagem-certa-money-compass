@@ -56,3 +56,67 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+
+# ViajaCerto Assistente: chat financeiro com MCP
+
+Chat em português para ajudar clientes de uma agência de viagens a entender contas, saldos e transações ao decidir se podem pagar uma viagem. Projeto do desafio de bootcamp Bradesco (DIO), feito por **Lucas Campos Meira**.
+
+> **Demonstração:** todos os dados são fictícios e vêm da sandbox da Plaid. A Plaid é usada como ambiente de teste, não como representação do Open Finance brasileiro.
+
+**App publicado:** [PREENCHER: link do app no Lovable]
+**Repositório:** [PREENCHER: link do repositório]
+
+## 1. Onde o cliente já está e o que o assistente responde
+- **Cenário:** cliente já está no app de uma agência de viagens e avalia se consegue pagar uma viagem.
+- **App:** ViajaCerto Assistente.
+- **O que responde:** saldo, gastos por período, maiores gastos, padrões de consumo e por que o saldo do cartão aparece como dívida.
+- **De onde vem cada dado:**
+
+| Dado | Fonte |
+|---|---|
+| Explicação da integração brasileira (Item e conceitos) | Documentação da Pluggy, consultada via MCP |
+| Contas, saldos e transações de demonstração | Sandbox da Plaid; consulta via `scripts/consulta_plaid.py` |
+| Respostas em linguagem simples | Chat construído no Lovable com dados locais fictícios |
+
+Na Plaid, valor positivo é **saída** e negativo é **entrada**. O saldo do cartão de crédito representa **dívida**, não dinheiro disponível.
+
+## 2. Como configurei os servidores MCP
+Detalhes em [`configuracao-mcp.md`](configuracao-mcp.md).
+
+- **Pluggy:** servidor Streamable HTTP em `https://mcp.pluggy.ai/mcp`, sem chave. Pedi uma explicação de Item com fontes.
+- **Plaid:** servidor STDIO `mcp-server-plaid`, executado por `uvx`, com `plaid-python<30` fixado via `--with` e Client ID/secret de Sandbox definidos em variáveis de ambiente. O servidor MCP cria o banco fictício; contas, saldos e transações foram consultados diretamente pela API REST com [`scripts/consulta_plaid.py`](scripts/consulta_plaid.py).
+
+## 3. Especificação enviada ao Lovable e ajustes
+- Prompt/especificação: [`prompt-lovable.md`](prompt-lovable.md).
+- Ajustes feitos no Lovable: [PREENCHER: descreva os ajustes realizados; por exemplo, layout mobile, banner ou formatação].
+- O prompt especifica dados locais fictícios de Checking, Saving e Credit Card, exemplos como Uber, McDonald's, United Airlines e Starbucks, banner de sandbox e regras para entradas e dívida do cartão.
+- O script da Plaid foi atualizado para produzir as tabelas de **gastos de consumo**, excluindo valores não positivos e categorias iniciadas por `Transfer` ou `Payment`; a lista completa de transações continua disponível.
+- O script também aceita `--salvar-json` (ou `--save-json`) para salvar contas, saldos e transações em `dados-sandbox.json`, sem token nem credenciais. Esse arquivo está ignorado pelo Git.
+
+## 4. Melhoria escolhida
+Exibir valores que chegam em USD também em reais, com a taxa de conversão declarada na tela. **Taxa usada:** [PREENCHER: taxa USD→BRL e data de referência].
+
+## 5. Evidências
+Prints existentes em [`prints/`](prints/):
+
+- `01-iten-criado.png` — Item criado.
+- `02-transacoes.png` — transações consultadas.
+- `03-gastos-consumo.png` — resumo de gastos de consumo.
+- `04-gastos-consumo2.png` — continuação do resumo de gastos de consumo.
+- `05-saldo-chat.png` — conversa sobre saldo.
+- `06-gasto-mes-chat.png` — conversa sobre gastos do mês.
+- `07-maiores-gastos-chat.png` — conversa sobre maiores gastos.
+- `08-transacoes-chat.png` — conversa sobre transações.
+- `09-divida-cartao-chat.png` — conversa sobre dívida do cartão.
+- `10-viagem-chat.png` — conversa sobre a decisão de viagem.
+
+Link do app publicado: [PREENCHER: link do app no Lovable].
+
+## O que aprendi
+O servidor `mcp-server-plaid` falhava com `No module named 'plaid.api'` porque `uvx` instalava `plaid-python` 49.0.0, que não contém mais esse módulo. Corrigi a inicialização fixando `plaid-python<30` com os argumentos `--with` de `uvx`. Também aprendi que as ferramentas desse MCP criam o banco fictício, mas não consultam contas, saldos e transações; para isso usei um script Python com `requests` chamando a API REST da Plaid Sandbox. O script aguarda e tenta novamente quando a Plaid responde `PRODUCT_NOT_READY`, e pode exportar os dados sem credenciais com `--salvar-json`.
+
+## Segurança
+O script lê `PLAID_CLIENT_ID` e `PLAID_SECRET` das variáveis de ambiente. Nenhuma chave, secret ou token deve ser gravado no repositório ou exibido nos prints. O `access_token` não é impresso pelo script.
+
+
