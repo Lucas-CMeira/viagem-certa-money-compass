@@ -45,3 +45,9 @@ Common findings:
   handler.
 - Component defined inside a component: move it to module level.
 - File over 600 lines: move a component, hook or helper into its own file.
+
+## Project structure
+
+- `src/config.ts` is the single source for the USD→BRL demo rate and its disclaimer text; never hard-code the rate elsewhere. Why: the rate must be swappable in one place.
+- Mock data lives in `src/data/mock.ts`; money rules (sign rule, "Gastos de consumo", debt vs. available) live as pure functions in `src/lib/finance.ts`, and chat answers in `src/lib/assistant.ts`. UI never recomputes these rules. Why: one tested place per rule.
+- No keys, tokens or passwords in client code or the repo; any future provider access goes through a server-side handler. Why: acceptance criterion.
