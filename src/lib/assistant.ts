@@ -40,7 +40,7 @@ const SIGN_NOTE = "Sinais: valor positivo é saída de dinheiro; valor negativo 
 
 export const WELCOME: Reply = {
   text: "Olá! Sou o **ViajaCerto Assistente**. Ajudo você a entender seu dinheiro antes de decidir por uma viagem. Escolha uma sugestão abaixo ou escreva sua pergunta.",
-  notes: ["Todos os dados aqui são fictícios: vêm da sandbox (ambiente de testes) da Plaid."],
+  notes: ["Os dados aqui são de teste: vêm da sandbox da Plaid, não de clientes reais."],
 };
 
 const normalize = (s: string) =>
@@ -246,7 +246,7 @@ function tripReply(question: string): Reply {
     table: { title: "Seu dinheiro para a viagem", headers: ["Item", "USD", "R$"], rows },
     notes: [
       "Dinheiro disponível: soma do valor disponível informado pela Plaid nas contas de depósito.",
-      "Simulação com dados fictícios. Não é recomendação financeira.",
+      "Simulação com dados de teste da sandbox. Não é recomendação financeira.",
       RATE_NOTE,
     ],
   };

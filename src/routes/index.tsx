@@ -10,7 +10,7 @@ import { answer, SUGGESTIONS, WELCOME, type Reply } from "@/lib/assistant";
 import { RATE_LABEL } from "@/lib/finance";
 
 const DESCRIPTION =
-  "Chat de demonstração com dados fictícios: veja saldo, gastos de consumo e dívida do cartão em USD e em reais antes de decidir por uma viagem.";
+  "Chat de demonstração com dados de teste da sandbox da Plaid: veja saldo, gastos de consumo e dívida do cartão em USD e em reais antes de decidir por uma viagem.";
 
 export const Route = createFileRoute("/")({
   head: () => ({
