@@ -20,13 +20,16 @@ export function formatDate(iso: string) {
   return `${d ?? ""}/${m ?? ""}/${y ?? ""}`;
 }
 
+/** Categoria mostrada na tela; a Plaid nem sempre informa uma. */
+export const categoryLabel = (t: Pick<Transaction, "category">) => t.category ?? "Sem categoria";
+
 /**
  * "Gastos de consumo": só saídas (valor positivo) cuja categoria
- * não começa com "Transfer" nem "Payment".
+ * não começa com "Transfer" nem "Payment". Sem categoria, vale a categoria principal da Plaid.
  */
-export function isConsumo(t: Pick<Transaction, "amount" | "category">) {
+export function isConsumo(t: { amount: number; category: string | null; plaidCategory?: string }) {
   if (t.amount <= 0) return false;
-  const category = t.category.trim().toLowerCase();
+  const category = (t.category ?? t.plaidCategory ?? "").trim().toLowerCase();
   return !(category.startsWith("transfer") || category.startsWith("payment"));
 }
 
@@ -43,18 +46,36 @@ export function topConsumo(list: Transaction[], n: number) {
     .slice(0, n);
 }
 
+/** Soma os gastos de consumo pelo primeiro nível da categoria da Plaid. */
 export function consumoByCategory(list: Transaction[]) {
   const map = new Map<string, number>();
-  for (const t of consumo(list)) map.set(t.category, (map.get(t.category) ?? 0) + t.amount);
+  for (const t of consumo(list)) {
+    const key = categoryLabel(t).split(" > ")[0] ?? "Sem categoria";
+    map.set(key, (map.get(key) ?? 0) + t.amount);
+  }
   return [...map.entries()]
     .map(([category, amount]) => ({ category, amount: round2(amount) }))
     .toSorted((a, b) => b.amount - a.amount);
 }
 
-/** Dinheiro disponível: só contas de depósito. O cartão nunca entra aqui. */
-export const availableMoney = (list: Account[]) =>
-  round2(list.filter((a) => a.kind === "deposit").reduce((s, a) => s + a.balance, 0));
+const sumCurrent = (list: Account[], type: Account["type"]) =>
+  round2(list.filter((a) => a.type === type).reduce((s, a) => s + a.current, 0));
 
-/** Dívida: soma do valor devido nas contas de crédito. */
-export const totalDebt = (list: Account[]) =>
-  round2(list.filter((a) => a.kind === "credit").reduce((s, a) => s + a.balance, 0));
+/** Saldo em contas de depósito. Cartões, empréstimos e investimentos nunca entram aqui. */
+export const moneyInAccounts = (list: Account[]) => sumCurrent(list, "depository");
+
+/** Disponível para uso: só contas de depósito em que a Plaid informa o valor disponível. */
+export const availableMoney = (list: Account[]) =>
+  round2(list.filter((a) => a.type === "depository").reduce((s, a) => s + (a.available ?? 0), 0));
+
+export const investments = (list: Account[]) => sumCurrent(list, "investment");
+
+/** Dívida de cartão: valor devido nas contas de crédito. */
+export const cardDebt = (list: Account[]) => sumCurrent(list, "credit");
+
+/** Dívida de empréstimos e financiamentos. */
+export const loanDebt = (list: Account[]) => sumCurrent(list, "loan");
+
+export const totalDebt = (list: Account[]) => round2(cardDebt(list) + loanDebt(list));
+
+export const isDebt = (a: Account) => a.type === "credit" || a.type === "loan";

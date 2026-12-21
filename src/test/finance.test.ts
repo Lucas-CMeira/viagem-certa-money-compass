@@ -5,14 +5,16 @@ import { accounts, DEMO_MONTH, transactions } from "@/data/mock";
 import { answer, parseAmount } from "@/lib/assistant";
 import {
   availableMoney,
+  cardDebt,
   consumo,
   formatUSDasBRL,
   inMonth,
   isConsumo,
+  loanDebt,
+  moneyInAccounts,
   toBRL,
   topConsumo,
   total,
-  totalDebt,
 } from "@/lib/finance";
 
 describe("taxa de demonstração", () => {
@@ -33,25 +35,29 @@ describe("gastos de consumo", () => {
     expect(isConsumo({ amount: 25, category: "Payment > Credit Card" })).toBe(false);
     expect(isConsumo({ amount: 12, category: "Food and Drink" })).toBe(true);
   });
-  it("soma só o consumo do mês de exemplo e mantém a lista completa", () => {
+  it("soma só o consumo de dezembro e mantém a lista completa", () => {
     const month = inMonth(transactions, DEMO_MONTH);
-    expect(total(consumo(month))).toBe(839.86);
-    expect(topConsumo(month, 3).map((t) => t.description)).toEqual([
-      "United Airlines",
-      "Madison Bicycle Shop",
-      "SparkFun",
-    ]);
-    const list = answer("Ver todas as transações");
-    expect(list.table?.rows).toHaveLength(transactions.length);
+    // Uber 5,40 + McDonald's 12 + Starbucks 4,33 + SparkFun 89,40 + Tectra 500
+    // + Madison 500 + KFC 500 + Touchstone 78,50
+    expect(total(consumo(month))).toBe(1689.63);
+    expect(topConsumo(month, 3).map((t) => t.amount)).toEqual([500, 500, 500]);
+    expect(transactions).toHaveLength(48);
+    expect(answer("Ver todas as transações").table?.rows).toHaveLength(48);
   });
 });
 
-describe("cartão de crédito", () => {
-  it("é dívida e nunca entra no dinheiro disponível", () => {
-    expect(availableMoney(accounts)).toBe(320);
-    expect(totalDebt(accounts)).toBe(410);
-    const card = answer("Qual é o meu saldo?").table?.rows.find((r) => r[0] === "Credit Card");
+describe("dívidas", () => {
+  it("cartões e empréstimos são dívida e nunca entram no dinheiro em conta", () => {
+    expect(moneyInAccounts(accounts)).toBe(62589);
+    expect(availableMoney(accounts)).toBe(61569);
+    expect(cardDebt(accounts)).toBe(5430);
+    expect(loanDebt(accounts)).toBe(158275.89);
+    const card = answer("Qual é o meu saldo?").table?.rows.find(
+      (r) => r[0] === "Plaid Credit Card",
+    );
     expect(card?.[1]).toBe("Dívida (valor devido)");
+    expect(card?.[2]).toBe("US$ 410,00");
+    expect(card?.[3]).toBe("R$ 2.255,00");
   });
 });
 

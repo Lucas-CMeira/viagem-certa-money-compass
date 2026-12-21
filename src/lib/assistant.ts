@@ -1,14 +1,20 @@
 import { RATE_DISCLAIMER, USD_TO_BRL } from "@/config";
-import { accounts, DEMO_MONTH, DEMO_MONTH_LABEL, transactions } from "@/data/mock";
+import { accounts, DEMO_MONTH, DEMO_MONTH_LABEL, transactions, type Account } from "@/data/mock";
 import {
   availableMoney,
+  cardDebt,
+  categoryLabel,
   consumo,
   consumoByCategory,
   formatDate,
   formatUSD,
   formatUSDasBRL,
   inMonth,
+  investments,
   isConsumo,
+  isDebt,
+  loanDebt,
+  moneyInAccounts,
   RATE_LABEL,
   topConsumo,
   total,
@@ -34,7 +40,7 @@ const SIGN_NOTE = "Sinais: valor positivo é saída de dinheiro; valor negativo 
 
 export const WELCOME: Reply = {
   text: "Olá! Sou o **ViajaCerto Assistente**. Ajudo você a entender seu dinheiro antes de decidir por uma viagem. Escolha uma sugestão abaixo ou escreva sua pergunta.",
-  notes: ["Todos os dados aqui são fictícios (sandbox)."],
+  notes: ["Todos os dados aqui são fictícios: vêm da sandbox (ambiente de testes) da Plaid."],
 };
 
 const normalize = (s: string) =>
@@ -45,33 +51,53 @@ const normalize = (s: string) =>
 
 const monthTx = () => inMonth(transactions, DEMO_MONTH);
 
+const KIND_LABEL: Record<Account["type"], string> = {
+  depository: "Dinheiro em conta",
+  investment: "Investimento",
+  credit: "Dívida (valor devido)",
+  loan: "Dívida (valor devido)",
+};
+
+const money = (usd: number) => `**${formatUSD(usd)}** (${formatUSDasBRL(usd)})`;
+
 function balanceReply(): Reply {
   return {
-    text: `Você tem **${formatUSD(availableMoney(accounts))}** (${formatUSDasBRL(availableMoney(accounts))}) disponíveis em conta e deve **${formatUSD(totalDebt(accounts))}** (${formatUSDasBRL(totalDebt(accounts))}) no cartão.`,
+    text: `Você tem ${money(moneyInAccounts(accounts))} em conta e ${money(investments(accounts))} em investimentos. Você deve ${money(cardDebt(accounts))} em cartões e ${money(loanDebt(accounts))} em empréstimos e financiamentos.`,
     table: {
       title: "Suas contas",
       headers: ["Conta", "O que é", "USD", "R$"],
       rows: accounts.map((a) => [
         a.name,
-        a.kind === "credit" ? "Dívida (valor devido)" : "Dinheiro disponível",
-        formatUSD(a.balance),
-        formatUSDasBRL(a.balance),
+        KIND_LABEL[a.type],
+        formatUSD(a.current),
+        formatUSDasBRL(a.current),
       ]),
     },
-    notes: ["O saldo do Credit Card é dívida: não é dinheiro que você pode gastar.", RATE_NOTE],
+    notes: [
+      "O saldo de cartões (como o Plaid Credit Card) e de empréstimos é dívida: não é dinheiro que você pode gastar.",
+      RATE_NOTE,
+    ],
   };
 }
 
 function cardReply(): Reply {
-  const card = accounts.find((a) => a.kind === "credit");
-  if (!card) return { text: "Não encontrei um cartão nos dados de demonstração." };
-  const rows = [["Valor devido (dívida)", formatUSD(card.balance), formatUSDasBRL(card.balance)]];
-  if (card.limit !== undefined) {
-    rows.push(["Limite do cartão", formatUSD(card.limit), formatUSDasBRL(card.limit)]);
-  }
+  const debts = accounts.filter(isDebt);
+  if (debts.length === 0) return { text: "Não encontrei cartões nem empréstimos nos dados." };
   return {
-    text: `O saldo do **Credit Card** não é dinheiro seu: é o quanto você **deve** ao banco. Hoje a dívida é de **${formatUSD(card.balance)}** (${formatUSDasBRL(card.balance)}). Esse valor precisa ser pago, então ele diminui o que sobra para a viagem.`,
-    table: { title: "Credit Card", headers: ["Item", "USD", "R$"], rows },
+    text: `O saldo de um cartão de crédito, como o **Plaid Credit Card**, não é dinheiro seu: é o quanto você **deve** ao banco. Hoje você deve ${money(cardDebt(accounts))} em cartões e ${money(loanDebt(accounts))} em empréstimos e financiamentos. Dívida precisa ser paga, então ela diminui o que sobra para a viagem.`,
+    table: {
+      title: "Suas dívidas (valor devido)",
+      headers: ["Conta", "Limite", "USD", "R$"],
+      rows: [
+        ...debts.map((a) => [
+          a.name,
+          a.limit === null ? "Sem limite informado" : `Limite: ${formatUSD(a.limit)}`,
+          formatUSD(a.current),
+          formatUSDasBRL(a.current),
+        ]),
+        ["Total", "", formatUSD(totalDebt(accounts)), formatUSDasBRL(totalDebt(accounts))],
+      ],
+    },
     notes: [RATE_NOTE],
   };
 }
@@ -80,7 +106,7 @@ function spendingReply(): Reply {
   const list = monthTx();
   const sum = total(consumo(list));
   return {
-    text: `Em ${DEMO_MONTH_LABEL} (mês de exemplo), seus **Gastos de consumo** somaram **${formatUSD(sum)}** (${formatUSDasBRL(sum)}).`,
+    text: `Em ${DEMO_MONTH_LABEL}, seus **Gastos de consumo** somaram **${formatUSD(sum)}** (${formatUSDasBRL(sum)}).`,
     table: {
       title: "Gastos de consumo por categoria",
       headers: ["Categoria", "USD", "R$"],
@@ -100,7 +126,7 @@ function spendingReply(): Reply {
 function topReply(): Reply {
   const top = topConsumo(monthTx(), 3);
   return {
-    text: `Estes são seus 3 maiores **Gastos de consumo** em ${DEMO_MONTH_LABEL} (mês de exemplo).`,
+    text: `Estes são seus 3 maiores **Gastos de consumo** em ${DEMO_MONTH_LABEL}.`,
     table: {
       title: "3 maiores gastos de consumo",
       headers: ["Gasto", "Data", "USD", "R$"],
@@ -123,7 +149,7 @@ function listReply(): Reply {
       headers: ["Data", "Transação", "USD", "R$"],
       rows: transactions.map((t) => [
         formatDate(t.date),
-        `${t.description}\n${t.category}\n${t.account}\n${isConsumo(t) ? "Entra em Gastos de consumo" : "Fora de Gastos de consumo"}`,
+        `${t.description}\n${categoryLabel(t)}\n${t.account}\n${isConsumo(t) ? "Entra em Gastos de consumo" : "Fora de Gastos de consumo"}`,
         formatUSD(t.amount),
         formatUSDasBRL(t.amount),
       ]),
@@ -146,7 +172,7 @@ function excludedReply(): Reply {
       headers: ["Descrição", "Categoria", "USD", "R$"],
       rows: out.map((t) => [
         t.description,
-        t.category,
+        categoryLabel(t),
         formatUSD(t.amount),
         formatUSDasBRL(t.amount),
       ]),
@@ -156,15 +182,14 @@ function excludedReply(): Reply {
 }
 
 function signReply(): Reply {
+  const out = transactions.find((t) => t.amount > 0);
+  const incoming = transactions.find((t) => t.amount < 0);
+  const rows = [out, incoming].flatMap((t) =>
+    t ? [[t.description, formatUSD(t.amount), t.amount > 0 ? "Saída" : "Entrada"]] : [],
+  );
   return {
-    text: "É simples: valor **positivo** é dinheiro que **saiu** da conta (um gasto). Valor **negativo** é dinheiro que **entrou** (salário, reembolso, juros).",
-    table: {
-      headers: ["Exemplo", "Valor", "Significa"],
-      rows: [
-        ["Uber", formatUSD(6.33), "Saída"],
-        ["Gusto Pay (salário)", formatUSD(-5850), "Entrada"],
-      ],
-    },
+    text: "É simples: valor **positivo** é dinheiro que **saiu** da conta (um gasto). Valor **negativo** é dinheiro que **entrou** (um reembolso ou juros, por exemplo).",
+    table: { headers: ["Exemplo", "Valor", "Significa"], rows },
   };
 }
 
@@ -193,14 +218,16 @@ export function parseAmount(question: string): { usd: number } | null {
 
 function tripReply(question: string): Reply {
   const available = availableMoney(accounts);
-  const debt = totalDebt(accounts);
-  const left = Math.round((available - debt) * 100) / 100;
+  const cards = cardDebt(accounts);
+  const loans = loanDebt(accounts);
+  const left = Math.round((available - cards) * 100) / 100;
   const spent = total(consumo(monthTx()));
   const rows = [
-    ["Dinheiro disponível (Checking + Saving)", formatUSD(available), formatUSDasBRL(available)],
-    ["Dívida do Credit Card", formatUSD(debt), formatUSDasBRL(debt)],
-    ["Sobra depois de pagar a dívida", formatUSD(left), formatUSDasBRL(left)],
+    ["Dinheiro disponível em conta", formatUSD(available), formatUSDasBRL(available)],
+    ["Dívida de cartões", formatUSD(cards), formatUSDasBRL(cards)],
+    ["Sobra depois de pagar os cartões", formatUSD(left), formatUSDasBRL(left)],
     [`Gastos de consumo em ${DEMO_MONTH_LABEL}`, formatUSD(spent), formatUSDasBRL(spent)],
+    ["Dívida de empréstimos (não descontada)", formatUSD(loans), formatUSDasBRL(loans)],
   ];
   const trip = parseAmount(question);
   let text: string;
@@ -209,15 +236,19 @@ function tripReply(question: string): Reply {
     const gap = Math.round((trip.usd - left) * 100) / 100;
     text =
       gap <= 0
-        ? `Pelos dados de demonstração, a viagem de **${formatUSDasBRL(trip.usd)}** cabe no que sobra depois de pagar o cartão.`
-        : `Pelos dados de demonstração, a viagem de **${formatUSDasBRL(trip.usd)}** ainda não cabe: faltariam **${formatUSDasBRL(gap)}** (${formatUSD(gap)}) depois de pagar o cartão.`;
+        ? `Pelos dados da sandbox, a viagem de **${formatUSDasBRL(trip.usd)}** cabe no que sobra depois de pagar os cartões. Lembre que você também tem empréstimos em aberto.`
+        : `Pelos dados da sandbox, a viagem de **${formatUSDasBRL(trip.usd)}** ainda não cabe: faltariam **${formatUSDasBRL(gap)}** (${formatUSD(gap)}) depois de pagar os cartões.`;
   } else {
-    text = `Para saber se a viagem cabe, compare o preço dela com o que sobra depois de pagar o cartão: **${formatUSD(left)}** (${formatUSDasBRL(left)}). Se quiser, me diga o valor da viagem.`;
+    text = `Para saber se a viagem cabe, compare o preço dela com o que sobra depois de pagar os cartões: ${money(left)}. Se quiser, me diga o valor da viagem.`;
   }
   return {
     text,
     table: { title: "Seu dinheiro para a viagem", headers: ["Item", "USD", "R$"], rows },
-    notes: ["Simulação com dados fictícios. Não é recomendação financeira.", RATE_NOTE],
+    notes: [
+      "Dinheiro disponível: soma do valor disponível informado pela Plaid nas contas de depósito.",
+      "Simulação com dados fictícios. Não é recomendação financeira.",
+      RATE_NOTE,
+    ],
   };
 }
 
@@ -232,7 +263,7 @@ export function answer(question: string): Reply {
   if (/sinal|positivo|negativo/.test(q)) return signReply();
   if (/taxa|cotacao|cambio|dolar|convers/.test(q)) return rateReply();
   if (/viagem|viajar|posso pagar|consigo pagar|passagem|pacote/.test(q)) return tripReply(question);
-  if (/cartao|credit card|divida|devo|fatura/.test(q)) return cardReply();
+  if (/cartao|credit card|divida|devo|fatura|emprestimo|financiamento/.test(q)) return cardReply();
   if (/maior|\btop\b|principais/.test(q)) return topReply();
   if (/transac|extrato|lista|historico|todas|moviment/.test(q)) return listReply();
   if (/fora|exclu|consumo|transfer|payment|pagamento/.test(q)) return excludedReply();
